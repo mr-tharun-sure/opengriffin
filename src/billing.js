@@ -5,6 +5,9 @@
 
 import Stripe from 'stripe';
 
+// Base URL for Stripe redirect pages (set BASE_URL in .env for self-hosted deployments)
+const BASE_URL = (process.env.BASE_URL || 'https://opengriffin.com').replace(/\/$/, '');
+
 // Plan → Stripe Price ID mapping (set these after creating products in Stripe)
 const PLAN_PRICE_IDS = {
   starter: process.env.STRIPE_PRICE_STARTER || '',
@@ -92,8 +95,8 @@ export class Billing {
       customer: customerId || undefined,
       mode: 'subscription',
       line_items: [{ price: priceId, quantity: 1 }],
-      success_url: successUrl || 'https://opengriffin.com/success',
-      cancel_url: cancelUrl || 'https://opengriffin.com/cancel',
+      success_url: successUrl || `${BASE_URL}/success.html`,
+      cancel_url: cancelUrl || `${BASE_URL}/cancel.html`,
       metadata: { telegram_user_id: userId, plan_id: planId },
     });
 
@@ -108,7 +111,7 @@ export class Billing {
 
     const session = await this.stripe.billingPortal.sessions.create({
       customer: customerId,
-      return_url: 'https://opengriffin.com',
+      return_url: BASE_URL,
     });
 
     return session.url;
@@ -137,8 +140,8 @@ export class Billing {
         },
         quantity: 1,
       }],
-      success_url: 'https://opengriffin.com/topup-success',
-      cancel_url: 'https://opengriffin.com',
+      success_url: `${BASE_URL}/topup-success.html`,
+      cancel_url: `${BASE_URL}/cancel.html`,
       metadata: { telegram_user_id: userId, topup_words: String(words), amount: String(amount) },
     });
 

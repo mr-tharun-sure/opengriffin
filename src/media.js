@@ -51,7 +51,7 @@ export class MediaGenerator {
       ...(options.negativePrompt ? { negative_prompt: options.negativePrompt } : {}),
     };
 
-    const data = await this._request(model.endpoint, input);
+    const data = await this._request(model.endpoint, input, 60); // up to ~5 min
 
     const imageUrl = data.images?.[0]?.url || data.output?.url;
     if (!imageUrl) throw new Error('No image URL in response');
@@ -76,7 +76,7 @@ export class MediaGenerator {
       ...(options.imageUrl ? { image_url: options.imageUrl } : {}),
     };
 
-    const data = await this._request(model.endpoint, input);
+    const data = await this._request(model.endpoint, input, 180); // up to ~15 min
 
     const videoUrl = data.video?.url || data.output?.url;
     if (!videoUrl) throw new Error('No video URL in response');
@@ -92,8 +92,9 @@ export class MediaGenerator {
 
   /**
    * Submit request to fal.ai and poll for result
+   * maxIterations: 60 ≈ 5 min for images, 180 ≈ 15 min for videos
    */
-  async _request(endpoint, input) {
+  async _request(endpoint, input, maxIterations = 60) {
     // Submit
     const submitRes = await fetch(`${this.baseUrl}/${endpoint}`, {
       method: 'POST',
@@ -120,7 +121,7 @@ export class MediaGenerator {
 
     // Poll with exponential backoff
     let delay = 1000;
-    for (let i = 0; i < 60; i++) {
+    for (let i = 0; i < maxIterations; i++) {
       await new Promise(r => setTimeout(r, delay));
 
       const statusRes = await fetch(statusUrl, {
@@ -142,6 +143,7 @@ export class MediaGenerator {
       delay = Math.min(delay * 1.3, 5000);
     }
 
-    throw new Error('Generation timed out');
+    const mins = Math.round((maxIterations * 5) / 60);
+    throw new Error(`Generation timed out after ~${mins} minutes. The model may be overloaded — try again or choose a different model.`);
   }
 }

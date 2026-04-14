@@ -39,6 +39,19 @@ const analytics = new Analytics(memory);
 const usage = new UsageTracker(memory);
 const bot = new Bot(process.env.TELEGRAM_BOT_TOKEN);
 
+// ── Rate limiter (sliding window) ─────────
+const _rateBuckets = new Map(); // userId → timestamp[]
+const RATE_LIMIT_WINDOW_MS = 60_000; // 1 minute
+const RATE_LIMIT_MAX = 20;           // max messages per window
+
+function isRateLimited(userId) {
+  const now = Date.now();
+  const timestamps = (_rateBuckets.get(userId) || []).filter(t => now - t < RATE_LIMIT_WINDOW_MS);
+  timestamps.push(now);
+  _rateBuckets.set(userId, timestamps);
+  return timestamps.length > RATE_LIMIT_MAX;
+}
+
 // ── User state helpers ────────────────────
 function getUserAgent(userId) {
   const stored = memory.recall(userId, '_system', 'active_agent');
@@ -314,6 +327,12 @@ bot.on('message:text', async (ctx) => {
   const adminIds = (process.env.ADMIN_TELEGRAM_IDS || '').split(',').map(s => s.trim());
   if (adminIds.length > 0 && adminIds[0] !== '' && !adminIds.includes(userId)) {
     await ctx.reply('🔒 Unauthorized. Contact the admin for access.');
+    return;
+  }
+
+  // Rate limiting
+  if (isRateLimited(userId)) {
+    await ctx.reply(`⏳ Slow down — you've sent ${RATE_LIMIT_MAX} messages in the last minute. Please wait a moment.`);
     return;
   }
 
