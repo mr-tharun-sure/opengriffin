@@ -414,52 +414,103 @@ bot.on('message:text', async (ctx) => {
   }
 });
 
-// ── Stripe webhook HTTP server ────────────
-if (billing.enabled) {
-  const webhookServer = createServer(async (req, res) => {
-    if (req.method === 'POST' && req.url === '/webhook') {
-      const chunks = [];
-      req.on('data', chunk => chunks.push(chunk));
-      req.on('end', async () => {
-        const rawBody = Buffer.concat(chunks);
-        const signature = req.headers['stripe-signature'];
-        try {
-          const result = await billing.handleWebhook(rawBody, signature);
-          if (result?.type === 'subscription') {
-            await bot.api.sendMessage(result.userId,
-              `✅ *Subscribed to ${result.planId} plan!*\n\nYou now have access to all features. Send any message to get started.`,
-              { parse_mode: 'Markdown' }
-            ).catch(() => {});
-          } else if (result?.type === 'topup') {
-            await bot.api.sendMessage(result.userId,
-              `⚡ *${formatWords(result.words)} words added to your balance!*\n\nUse /usage to see your updated balance.`,
-              { parse_mode: 'Markdown' }
-            ).catch(() => {});
-          } else if (result?.type === 'cancelled') {
-            await bot.api.sendMessage(result.userId,
-              `⚠️ *Subscription cancelled.*\n\nYour access continues until the billing period ends. Data is preserved for 7 days, then deleted.`,
-              { parse_mode: 'Markdown' }
-            ).catch(() => {});
-          }
-          res.writeHead(200, { 'Content-Type': 'text/plain' });
-          res.end('ok');
-        } catch (err) {
-          console.error('Webhook error:', err.message);
-          res.writeHead(400, { 'Content-Type': 'text/plain' });
-          res.end(err.message);
-        }
-      });
-    } else {
-      res.writeHead(200, { 'Content-Type': 'text/plain' });
-      res.end('OpenGriffin OK');
-    }
-  });
+// ── HTTP server (waitlist + Stripe webhook) ──
+import { readFileSync, existsSync } from 'fs';
+import { extname, join } from 'path';
 
-  const PORT = process.env.PORT || 3000;
-  webhookServer.listen(PORT, () => {
-    console.log(`   🌐 Webhook server: http://localhost:${PORT}/webhook`);
-  });
-}
+const STATIC_ROOT = new URL('..', import.meta.url).pathname;
+const MIME = { '.html': 'text/html', '.css': 'text/css', '.js': 'application/javascript', '.ico': 'image/x-icon' };
+
+const httpServer = createServer(async (req, res) => {
+  const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'Content-Type' };
+
+  // CORS preflight
+  if (req.method === 'OPTIONS') {
+    res.writeHead(204, cors); res.end(); return;
+  }
+
+  // POST /waitlist
+  if (req.method === 'POST' && req.url === '/waitlist') {
+    const chunks = [];
+    req.on('data', c => chunks.push(c));
+    req.on('end', () => {
+      try {
+        const { name, email } = JSON.parse(Buffer.concat(chunks).toString());
+        if (!name || !email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+          res.writeHead(400, { 'Content-Type': 'application/json', ...cors });
+          res.end(JSON.stringify({ error: 'Valid name and email required' })); return;
+        }
+        const result = memory.addToWaitlist(name, email);
+        if (result.duplicate) {
+          res.writeHead(200, { 'Content-Type': 'application/json', ...cors });
+          res.end(JSON.stringify({ ok: true, duplicate: true })); return;
+        }
+        console.log(`   📬 Waitlist: ${name} <${email}>`);
+        res.writeHead(200, { 'Content-Type': 'application/json', ...cors });
+        res.end(JSON.stringify({ ok: true }));
+      } catch (err) {
+        res.writeHead(500, { 'Content-Type': 'application/json', ...cors });
+        res.end(JSON.stringify({ error: 'Server error' }));
+      }
+    });
+    return;
+  }
+
+  // POST /webhook (Stripe)
+  if (req.method === 'POST' && req.url === '/webhook' && billing.enabled) {
+    const chunks = [];
+    req.on('data', chunk => chunks.push(chunk));
+    req.on('end', async () => {
+      const rawBody = Buffer.concat(chunks);
+      const signature = req.headers['stripe-signature'];
+      try {
+        const result = await billing.handleWebhook(rawBody, signature);
+        if (result?.type === 'subscription') {
+          await bot.api.sendMessage(result.userId,
+            `✅ *Subscribed to ${result.planId} plan!*\n\nYou now have access to all features. Send any message to get started.`,
+            { parse_mode: 'Markdown' }
+          ).catch(() => {});
+        } else if (result?.type === 'topup') {
+          await bot.api.sendMessage(result.userId,
+            `⚡ *${formatWords(result.words)} words added to your balance!*\n\nUse /usage to see your updated balance.`,
+            { parse_mode: 'Markdown' }
+          ).catch(() => {});
+        } else if (result?.type === 'cancelled') {
+          await bot.api.sendMessage(result.userId,
+            `⚠️ *Subscription cancelled.*\n\nYour access continues until the billing period ends. Data is preserved for 7 days, then deleted.`,
+            { parse_mode: 'Markdown' }
+          ).catch(() => {});
+        }
+        res.writeHead(200, { 'Content-Type': 'text/plain' }); res.end('ok');
+      } catch (err) {
+        console.error('Webhook error:', err.message);
+        res.writeHead(400, { 'Content-Type': 'text/plain' }); res.end(err.message);
+      }
+    });
+    return;
+  }
+
+  // Static file serving
+  if (req.method === 'GET') {
+    let urlPath = req.url.split('?')[0];
+    if (urlPath === '/') urlPath = '/index.html';
+    const filePath = join(STATIC_ROOT, urlPath);
+    const ext = extname(filePath);
+    if (existsSync(filePath) && MIME[ext]) {
+      res.writeHead(200, { 'Content-Type': MIME[ext] });
+      res.end(readFileSync(filePath));
+      return;
+    }
+  }
+
+  res.writeHead(200, { 'Content-Type': 'text/plain' });
+  res.end('OpenGriffin OK');
+});
+
+const PORT = process.env.PORT || 3000;
+httpServer.listen(PORT, () => {
+  console.log(`   🌐 HTTP server: http://localhost:${PORT}`);
+});
 
 // ── Scheduler ─────────────────────────────
 const sendTg = async (userId, text) => {

@@ -86,10 +86,40 @@ export class Memory {
         created_at TEXT DEFAULT (datetime('now'))
       )
     `);
+    this.db.run(`
+      CREATE TABLE IF NOT EXISTS waitlist (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        name TEXT NOT NULL,
+        email TEXT NOT NULL UNIQUE,
+        created_at TEXT DEFAULT (datetime('now'))
+      )
+    `);
     this.db.run(`CREATE INDEX IF NOT EXISTS idx_conv_user ON conversations(user_id, created_at)`);
     this.db.run(`CREATE INDEX IF NOT EXISTS idx_mem_user ON agent_memory(user_id, agent_id)`);
     this.db.run(`CREATE INDEX IF NOT EXISTS idx_tasks_user ON tasks(user_id, status)`);
     this._save();
+  }
+
+  addToWaitlist(name, email) {
+    try {
+      this.db.run(
+        `INSERT INTO waitlist (name, email) VALUES (?, ?)`,
+        [name.trim(), email.trim().toLowerCase()]
+      );
+      this._save();
+      return { ok: true };
+    } catch (err) {
+      if (err.message?.includes('UNIQUE')) return { ok: false, duplicate: true };
+      throw err;
+    }
+  }
+
+  getWaitlist() {
+    const stmt = this.db.prepare(`SELECT name, email, created_at FROM waitlist ORDER BY created_at DESC`);
+    const rows = [];
+    while (stmt.step()) rows.push(stmt.getAsObject());
+    stmt.free();
+    return rows;
   }
 
   _save() {
