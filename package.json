@@ -1,7 +1,7 @@
 {
   "name": "opengriffin",
   "version": "1.0.0",
-  "description": "OpenGriffin — Secure AI Agent Platform. Telegram-first, always-on, zero CVEs.",
+  "description": "OpenGriffin — Multi-model AI workspace. Claude, GPT, Gemini, DeepSeek in one place.",
   "main": "src/index.js",
   "type": "module",
   "scripts": {
@@ -13,10 +13,7 @@
   },
   "dependencies": {
     "dotenv": "^16.4.0",
-    "grammy": "^1.35.0",
-    "node-cron": "^3.0.3",
     "pg": "^8.20.0",
-    "stripe": "^17.5.0",
-    "uuid": "^11.1.0"
+    "stripe": "^17.5.0"
   }
 }
