@@ -18,30 +18,30 @@ async function runTests() {
   // ── Test 1: Memory ──────────────────────
   console.log('── Test 1: Memory Module ──');
   const memory = new Memory();
-  await memory.init('./data/test.db');
+  await memory.init(process.env.DATABASE_URL);
 
-  memory.saveMessage(TEST_USER, 'chief-of-staff', 'user', 'Hello!');
-  memory.saveMessage(TEST_USER, 'chief-of-staff', 'assistant', 'Hi! How can I help?');
-  const msgs = memory.getRecentMessages(TEST_USER, 'chief-of-staff', 5);
+  await memory.saveMessage(TEST_USER, 'chief-of-staff', 'user', 'Hello!');
+  await memory.saveMessage(TEST_USER, 'chief-of-staff', 'assistant', 'Hi! How can I help?');
+  const msgs = await memory.getRecentMessages(TEST_USER, 'chief-of-staff', 5);
   console.log(`   ✅ Messages saved/retrieved: ${msgs.length}`);
 
-  memory.remember(TEST_USER, 'chief-of-staff', 'name', 'Tharun', 'personal');
-  memory.remember(TEST_USER, 'chief-of-staff', 'company', 'ServiceNow', 'work');
-  memory.remember(TEST_USER, 'chief-of-staff', 'timezone', 'America/Chicago', 'preferences');
-  const name = memory.recall(TEST_USER, 'chief-of-staff', 'name');
+  await memory.remember(TEST_USER, 'chief-of-staff', 'name', 'Tharun', 'personal');
+  await memory.remember(TEST_USER, 'chief-of-staff', 'company', 'ServiceNow', 'work');
+  await memory.remember(TEST_USER, 'chief-of-staff', 'timezone', 'America/Chicago', 'preferences');
+  const name = await memory.recall(TEST_USER, 'chief-of-staff', 'name');
   console.log(`   ✅ Memory stored/recalled: name = ${name}`);
 
-  const allMem = memory.recallAll(TEST_USER, 'chief-of-staff');
+  const allMem = await memory.recallAll(TEST_USER, 'chief-of-staff');
   console.log(`   ✅ All memories: ${allMem.length} entries`);
 
-  const taskId = memory.createTask(TEST_USER, 'chief-of-staff', 'Test task', 'A test', { priority: 2 });
+  const taskId = await memory.createTask(TEST_USER, 'chief-of-staff', 'Test task', 'A test', { priority: 2 });
   console.log(`   ✅ Task created: ${taskId.slice(0, 8)}...`);
 
-  const tasks = memory.getPendingTasks(TEST_USER);
+  const tasks = await memory.getPendingTasks(TEST_USER);
   console.log(`   ✅ Pending tasks: ${tasks.length}`);
 
-  memory.completeTask(taskId, 'Completed in test');
-  const stats = memory.getStats(TEST_USER);
+  await memory.completeTask(taskId, 'Completed in test');
+  const stats = await memory.getStats(TEST_USER);
   console.log(`   ✅ Stats: ${JSON.stringify(stats)}`);
 
   console.log('   ✅ Memory module: PASSED\n');
@@ -102,7 +102,7 @@ async function runTests() {
   }
 
   // ── Cleanup ─────────────────────────────
-  memory.close();
+  await memory.close();
   console.log('══════════════════════════════════════');
   console.log('🦁 All tests completed.');
   console.log('');

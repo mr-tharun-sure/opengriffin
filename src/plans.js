@@ -7,28 +7,28 @@ export const PLANS = {
   trial: {
     name: 'Free Trial',
     price: 0,
-    wordLimit: 10000,       // 10K words for 24hr trial
+    wordLimit: 10000,
     durationHours: 24,
     description: '24-hour full access',
   },
   starter: {
     name: 'Starter',
     price: 19,
-    wordLimit: 100000,      // 100K words/month
-    durationHours: null,    // monthly
+    wordLimit: 100000,
+    durationHours: null,
     description: '100K words/month',
   },
   pro: {
     name: 'Pro',
     price: 39,
-    wordLimit: 500000,      // 500K words/month
+    wordLimit: 500000,
     durationHours: null,
     description: '500K words/month',
   },
   agency: {
     name: 'Agency',
     price: 79,
-    wordLimit: 2000000,     // 2M words/month
+    wordLimit: 2000000,
     durationHours: null,
     description: '2M words/month',
   },
@@ -42,93 +42,59 @@ export function listPlans() {
   return Object.entries(PLANS).map(([id, p]) => ({ id, ...p }));
 }
 
-/**
- * Format word count for display (e.g., 1,234 or 1.2M)
- */
 export function formatWords(n) {
   if (n >= 1000000) return (n / 1000000).toFixed(1) + 'M';
   if (n >= 1000) return Math.floor(n).toLocaleString();
   return String(Math.floor(n));
 }
 
-/**
- * Usage tracker — works with the Memory module
- */
 export class UsageTracker {
   constructor(memory) {
     this.memory = memory;
-    this._ensureTable();
   }
 
-  _ensureTable() {
-    this.memory.db.run(`
-      CREATE TABLE IF NOT EXISTS usage (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        user_id TEXT NOT NULL,
-        model_key TEXT NOT NULL,
-        raw_words INTEGER NOT NULL,
-        billable_words INTEGER NOT NULL,
-        multiplier REAL NOT NULL,
-        created_at TEXT DEFAULT (datetime('now'))
-      )
-    `);
-    this.memory.db.run(`CREATE INDEX IF NOT EXISTS idx_usage_user ON usage(user_id, created_at)`);
-    this.memory._save();
-  }
-
-  /**
-   * Record word usage
-   */
-  record(userId, modelKey, rawWords, billableWords, multiplier) {
-    this.memory.db.run(
-      `INSERT INTO usage (user_id, model_key, raw_words, billable_words, multiplier) VALUES (?, ?, ?, ?, ?)`,
+  async record(userId, modelKey, rawWords, billableWords, multiplier) {
+    await this.memory._query(
+      `INSERT INTO usage (user_id, model_key, raw_words, billable_words, multiplier)
+       VALUES ($1, $2, $3, $4, $5)`,
       [userId, modelKey, rawWords, billableWords, multiplier]
     );
-    this.memory._save();
   }
 
-  /**
-   * Get current month's billable word usage
-   */
-  getMonthlyUsage(userId) {
-    const row = this.memory._queryOne(
-      `SELECT COALESCE(SUM(billable_words), 0) as total FROM usage
-       WHERE user_id = ? AND created_at >= datetime('now', 'start of month')`,
+  async getMonthlyUsage(userId) {
+    const row = await this.memory._queryOne(
+      `SELECT COALESCE(SUM(billable_words), 0)::int AS total FROM usage
+       WHERE user_id = $1 AND created_at >= date_trunc('month', NOW())`,
       [userId]
     );
     return row?.total ?? 0;
   }
 
-  /**
-   * Get today's usage (for trial tracking)
-   */
-  getDailyUsage(userId) {
-    const row = this.memory._queryOne(
-      `SELECT COALESCE(SUM(billable_words), 0) as total FROM usage
-       WHERE user_id = ? AND created_at >= datetime('now', 'start of day')`,
+  async getDailyUsage(userId) {
+    const row = await this.memory._queryOne(
+      `SELECT COALESCE(SUM(billable_words), 0)::int AS total FROM usage
+       WHERE user_id = $1 AND created_at >= date_trunc('day', NOW())`,
       [userId]
     );
     return row?.total ?? 0;
   }
 
-  /**
-   * Get usage breakdown by model for current month
-   */
-  getUsageByModel(userId) {
+  async getUsageByModel(userId) {
     return this.memory._query(
-      `SELECT model_key, SUM(raw_words) as raw, SUM(billable_words) as billed, COUNT(*) as calls
-       FROM usage WHERE user_id = ? AND created_at >= datetime('now', 'start of month')
+      `SELECT model_key,
+              SUM(raw_words)::int AS raw,
+              SUM(billable_words)::int AS billed,
+              COUNT(*)::int AS calls
+       FROM usage
+       WHERE user_id = $1 AND created_at >= date_trunc('month', NOW())
        GROUP BY model_key ORDER BY billed DESC`,
       [userId]
     );
   }
 
-  /**
-   * Check if user is within their plan limits
-   */
-  checkLimit(userId, planId) {
+  async checkLimit(userId, planId) {
     const plan = getPlan(planId);
-    const used = this.getMonthlyUsage(userId);
+    const used = await this.getMonthlyUsage(userId);
     const remaining = Math.max(0, plan.wordLimit - used);
     const pct = Math.min(100, Math.round((used / plan.wordLimit) * 100));
     return {
@@ -140,13 +106,10 @@ export class UsageTracker {
     };
   }
 
-  /**
-   * Get formatted usage report
-   */
-  getUsageReport(userId, planId) {
-    const { used, limit, remaining, percent, exceeded } = this.checkLimit(userId, planId);
+  async getUsageReport(userId, planId) {
+    const { used, limit, remaining, percent, exceeded } = await this.checkLimit(userId, planId);
     const plan = getPlan(planId);
-    const byModel = this.getUsageByModel(userId);
+    const byModel = await this.getUsageByModel(userId);
 
     let report = `📊 **Usage Report — ${plan.name} Plan**\n\n`;
     report += `Words used: **${formatWords(used)}** / ${formatWords(limit)} (${percent}%)\n`;

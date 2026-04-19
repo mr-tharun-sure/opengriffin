@@ -7,9 +7,9 @@ import 'dotenv/config';
 import { Memory } from './memory.js';
 
 const memory = new Memory();
-await memory.init(process.env.DB_PATH || './data/opengriffin.db');
+await memory.init(process.env.DATABASE_URL);
 
-const entries = memory.getWaitlist();
+const entries = await memory.getWaitlist();
 
 if (entries.length === 0) {
   console.log('\n📭 No waitlist entries yet.\n');
@@ -26,4 +26,4 @@ if (entries.length === 0) {
   console.log('');
 }
 
-memory.close();
+await memory.close();

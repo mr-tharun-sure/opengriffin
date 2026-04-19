@@ -12,20 +12,18 @@ export class Analytics {
     this.memory = memory;
   }
 
-  /**
-   * Full usage dashboard — text-based for Telegram
-   */
-  getDashboard(userId, planId) {
+  async getDashboard(userId, planId) {
     const plan = getPlan(planId);
-    const monthly = this._getMonthlyStats(userId);
-    const daily = this._getDailyBreakdown(userId, 7);
-    const modelBreakdown = this._getModelBreakdown(userId);
-    const topupBalance = this._getTopupBalance(userId);
-    const projection = this._projectUsage(userId, planId);
+    const [monthly, daily, modelBreakdown, topupBalance] = await Promise.all([
+      this._getMonthlyStats(userId),
+      this._getDailyBreakdown(userId, 7),
+      this._getModelBreakdown(userId),
+      this._getTopupBalance(userId),
+    ]);
+    const projection = this._projectUsage(monthly);
 
     let out = `📊 **Usage Dashboard — ${plan.name} Plan**\n\n`;
 
-    // Usage bar
     const pct = Math.min(100, Math.round((monthly.billableWords / plan.wordLimit) * 100));
     const bar = _progressBar(pct);
     out += `${bar} ${pct}%\n`;
@@ -35,7 +33,6 @@ export class Analytics {
     if (topupBalance > 0) out += ` + ${formatWords(topupBalance)} top-up`;
     out += `\n\n`;
 
-    // Cost efficiency
     if (monthly.calls > 0) {
       const avgMult = monthly.billableWords / (monthly.rawWords || 1);
       out += `**Efficiency:**\n`;
@@ -45,7 +42,6 @@ export class Analytics {
       out += `  Billed words: ${formatWords(monthly.billableWords)}\n\n`;
     }
 
-    // Model breakdown
     if (modelBreakdown.length > 0) {
       out += `**By model:**\n`;
       for (const m of modelBreakdown) {
@@ -56,7 +52,6 @@ export class Analytics {
       out += `\n`;
     }
 
-    // 7-day trend
     if (daily.length > 0) {
       out += `**Last 7 days:**\n`;
       for (const d of daily) {
@@ -66,7 +61,6 @@ export class Analytics {
       out += `\n`;
     }
 
-    // Projection
     if (projection) {
       out += `**Projection:**\n`;
       out += `  At current pace: ~${formatWords(projection.projected)} words by month end\n`;
@@ -79,7 +73,6 @@ export class Analytics {
       }
     }
 
-    // Cost-saving tips
     const tips = this._getSavingTips(modelBreakdown, planId);
     if (tips.length > 0) {
       out += `\n**💡 Save words:**\n`;
@@ -89,15 +82,14 @@ export class Analytics {
     return out;
   }
 
-  /**
-   * Quick usage summary (for /usage command)
-   */
-  getQuickSummary(userId, planId) {
+  async getQuickSummary(userId, planId) {
     const plan = getPlan(planId);
-    const monthly = this._getMonthlyStats(userId);
+    const [monthly, topup] = await Promise.all([
+      this._getMonthlyStats(userId),
+      this._getTopupBalance(userId),
+    ]);
     const pct = Math.min(100, Math.round((monthly.billableWords / plan.wordLimit) * 100));
     const remaining = Math.max(0, plan.wordLimit - monthly.billableWords);
-    const topup = this._getTopupBalance(userId);
 
     let out = `📊 **${plan.name}** — ${formatWords(monthly.billableWords)} / ${formatWords(plan.wordLimit)} (${pct}%)\n`;
     out += `Remaining: **${formatWords(remaining)}**`;
@@ -107,61 +99,62 @@ export class Analytics {
     return out;
   }
 
-  // ── Internal queries ────────────────────
+  // ── Internal queries ─────────────────────
 
-  _getMonthlyStats(userId) {
-    const row = this.memory._queryOne(
+  async _getMonthlyStats(userId) {
+    const row = await this.memory._queryOne(
       `SELECT
-         COALESCE(SUM(raw_words), 0) as rawWords,
-         COALESCE(SUM(billable_words), 0) as billableWords,
-         COUNT(*) as calls
+         COALESCE(SUM(raw_words), 0)::int AS "rawWords",
+         COALESCE(SUM(billable_words), 0)::int AS "billableWords",
+         COUNT(*)::int AS calls
        FROM usage
-       WHERE user_id = ? AND created_at >= datetime('now', 'start of month')`,
+       WHERE user_id = $1 AND created_at >= date_trunc('month', NOW())`,
       [userId]
     );
     return row || { rawWords: 0, billableWords: 0, calls: 0 };
   }
 
-  _getDailyBreakdown(userId, days) {
+  async _getDailyBreakdown(userId, days) {
     return this.memory._query(
       `SELECT
-         date(created_at) as date,
-         SUM(billable_words) as billed,
-         COUNT(*) as calls
+         (created_at::date)::text AS date,
+         SUM(billable_words)::int AS billed,
+         COUNT(*)::int AS calls
        FROM usage
-       WHERE user_id = ? AND created_at >= datetime('now', '-${days} days')
-       GROUP BY date(created_at)
+       WHERE user_id = $1 AND created_at >= NOW() - INTERVAL '${days} days'
+       GROUP BY created_at::date
        ORDER BY date ASC`,
       [userId]
     );
   }
 
-  _getModelBreakdown(userId) {
+  async _getModelBreakdown(userId) {
     return this.memory._query(
-      `SELECT model_key, SUM(raw_words) as raw, SUM(billable_words) as billed, COUNT(*) as calls
-       FROM usage WHERE user_id = ? AND created_at >= datetime('now', 'start of month')
+      `SELECT model_key,
+              SUM(raw_words)::int AS raw,
+              SUM(billable_words)::int AS billed,
+              COUNT(*)::int AS calls
+       FROM usage
+       WHERE user_id = $1 AND created_at >= date_trunc('month', NOW())
        GROUP BY model_key ORDER BY billed DESC`,
       [userId]
     );
   }
 
-  _getTopupBalance(userId) {
-    const row = this.memory._queryOne(
-      'SELECT topup_words FROM billing WHERE user_id = ?', [userId]
+  async _getTopupBalance(userId) {
+    const row = await this.memory._queryOne(
+      'SELECT topup_words FROM billing WHERE user_id = $1', [userId]
     );
     return row?.topup_words ?? 0;
   }
 
-  _projectUsage(userId, planId) {
+  _projectUsage(monthly) {
     const now = new Date();
     const dayOfMonth = now.getDate();
     const daysInMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
     if (dayOfMonth < 2) return null;
-
-    const monthly = this._getMonthlyStats(userId);
     const dailyRate = monthly.billableWords / dayOfMonth;
     const projected = Math.round(dailyRate * daysInMonth);
-
     return { projected, dailyRate: Math.round(dailyRate) };
   }
 
@@ -178,7 +171,7 @@ export class Analytics {
       }
     }
     if (tips.length === 0 && modelBreakdown.length > 0) {
-      tips.push('Use /model auto to let OpenGriffin pick the cheapest model per message');
+      tips.push('Switch to a lighter model for routine tasks to extend your word budget');
     }
     return tips.slice(0, 3);
   }

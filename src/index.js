@@ -1,7 +1,8 @@
 // ══════════════════════════════════════════
 // OpenGriffin — Main Entry Point
-// Multi-model AI agents on Telegram.
+// Multi-model AI agents.
 // Claude · GPT · Gemini · DeepSeek
+// Data persisted in Supabase (Postgres).
 // ══════════════════════════════════════════
 
 import 'dotenv/config';
@@ -31,7 +32,7 @@ if (!process.env.OPENROUTER_API_KEY) {
 
 // ── Initialize modules ────────────────────
 const memory = new Memory();
-await memory.init(process.env.DB_PATH || './data/opengriffin.db');
+await memory.init(process.env.DATABASE_URL);
 
 const llm = new LLMRouter(process.env.OPENROUTER_API_KEY);
 const media = process.env.FAL_API_KEY ? new MediaGenerator(process.env.FAL_API_KEY) : null;
@@ -55,23 +56,23 @@ function isRateLimited(userId) {
 }
 
 // ── User state helpers ────────────────────
-function getUserAgent(userId) {
-  const stored = memory.recall(userId, '_system', 'active_agent');
+async function getUserAgent(userId) {
+  const stored = await memory.recall(userId, '_system', 'active_agent');
   return stored || process.env.DEFAULT_AGENT || 'chief-of-staff';
 }
-function setUserAgent(userId, agentId) {
-  memory.remember(userId, '_system', 'active_agent', agentId, 'general', 'system');
+async function setUserAgent(userId, agentId) {
+  await memory.remember(userId, '_system', 'active_agent', agentId, 'general', 'system');
 }
-function getUserModel(userId) {
-  const stored = memory.recall(userId, '_system', 'active_model');
+async function getUserModel(userId) {
+  const stored = await memory.recall(userId, '_system', 'active_model');
   return stored || 'auto';
 }
-function setUserModel(userId, modelKey) {
-  memory.remember(userId, '_system', 'active_model', modelKey, 'general', 'system');
+async function setUserModel(userId, modelKey) {
+  await memory.remember(userId, '_system', 'active_model', modelKey, 'general', 'system');
 }
-function getUserPlan(userId) {
+async function getUserPlan(userId) {
   if (billing.enabled) return billing.getUserPlan(userId);
-  const stored = memory.recall(userId, '_system', 'plan');
+  const stored = await memory.recall(userId, '_system', 'plan');
   return stored || 'trial';
 }
 
@@ -106,8 +107,8 @@ function splitMessage(text, maxLen) {
 
 bot.command('start', async (ctx) => {
   const userId = String(ctx.from.id);
-  const agent = getAgent(getUserAgent(userId));
-  const modelKey = getUserModel(userId);
+  const agent = getAgent(await getUserAgent(userId));
+  const modelKey = await getUserModel(userId);
   const available = listModels();
 
   await safeReply(ctx,
@@ -137,7 +138,7 @@ bot.command('start', async (ctx) => {
 
 bot.command('models', async (ctx) => {
   const available = listModels();
-  const currentKey = getUserModel(String(ctx.from.id));
+  const currentKey = await getUserModel(String(ctx.from.id));
   const lines = available.map(m => {
     const active = m.key === currentKey ? ' ← active' : '';
     const mult = m.multiplier === 1 ? '' : ` (${m.multiplier}x)`;
@@ -157,7 +158,7 @@ bot.command('model', async (ctx) => {
   if (!key) { await ctx.reply('Usage: `/model claude-sonnet` or `/model auto`', { parse_mode: 'Markdown' }); return; }
 
   if (key === 'auto') {
-    setUserModel(String(ctx.from.id), 'auto');
+    await setUserModel(String(ctx.from.id), 'auto');
     await ctx.reply('🔀 Switched to **Auto** — I\'ll pick the best model for each message.', { parse_mode: 'Markdown' });
     return;
   }
@@ -170,7 +171,7 @@ bot.command('model', async (ctx) => {
     return;
   }
 
-  setUserModel(String(ctx.from.id), key);
+  await setUserModel(String(ctx.from.id), key);
   await ctx.reply(`${match.icon} Switched to **${match.name}** (${match.multiplier}x multiplier)`, { parse_mode: 'Markdown' });
 });
 
@@ -178,7 +179,7 @@ bot.command('model', async (ctx) => {
 
 bot.command('agents', async (ctx) => {
   const agents = listAgents();
-  const currentId = getUserAgent(String(ctx.from.id));
+  const currentId = await getUserAgent(String(ctx.from.id));
   const lines = agents.map(a => {
     const active = a.id === currentId ? ' ← active' : '';
     return `  ${a.emoji} **${a.name}**${active}\n     ${a.description}\n     \`/switch ${a.id}\``;
@@ -190,7 +191,7 @@ bot.command('switch', async (ctx) => {
   const agentId = ctx.match?.trim().replace(/_/g, '-');
   if (!agentId) { await ctx.reply('Usage: `/switch chief-of-staff`', { parse_mode: 'Markdown' }); return; }
   const agent = getAgent(agentId);
-  setUserAgent(String(ctx.from.id), agentId);
+  await setUserAgent(String(ctx.from.id), agentId);
   await ctx.reply(`${agent.emoji} Switched to **${agent.name}**`, { parse_mode: 'Markdown' });
 });
 
@@ -198,21 +199,21 @@ bot.command('switch', async (ctx) => {
 
 bot.command('usage', async (ctx) => {
   const userId = String(ctx.from.id);
-  const planId = getUserPlan(userId);
-  const report = analytics.getQuickSummary(userId, planId);
+  const planId = await getUserPlan(userId);
+  const report = await analytics.getQuickSummary(userId, planId);
   await safeReply(ctx, report);
 });
 
 bot.command('dashboard', async (ctx) => {
   const userId = String(ctx.from.id);
-  const planId = getUserPlan(userId);
-  const report = analytics.getDashboard(userId, planId);
+  const planId = await getUserPlan(userId);
+  const report = await analytics.getDashboard(userId, planId);
   await safeReply(ctx, report);
 });
 
 bot.command('plans', async (ctx) => {
   const plans = listPlans().filter(p => p.id !== 'trial');
-  const current = getUserPlan(String(ctx.from.id));
+  const current = await getUserPlan(String(ctx.from.id));
   const lines = plans.map(p => {
     const active = p.id === current ? ' ← your plan' : '';
     return `  **${p.name}** — $${p.price}/mo${active}\n     ${formatWords(p.wordLimit)} words/month`;
@@ -283,7 +284,7 @@ bot.command('billing', async (ctx) => {
 // ── Task, memory, stats commands ──────────
 
 bot.command('tasks', async (ctx) => {
-  const tasks = memory.getPendingTasks(String(ctx.from.id));
+  const tasks = await memory.getPendingTasks(String(ctx.from.id));
   if (tasks.length === 0) { await ctx.reply('✅ No pending tasks!'); return; }
   const lines = tasks.map(t => {
     const pri = ['🔴', '🟠', '🟡', '🔵', '⚪'][t.priority - 1] || '⚪';
@@ -293,13 +294,13 @@ bot.command('tasks', async (ctx) => {
 });
 
 bot.command('stats', async (ctx) => {
-  const s = memory.getStats(String(ctx.from.id));
+  const s = await memory.getStats(String(ctx.from.id));
   await safeReply(ctx, `📊 **Stats**\n\n💬 ${s.messages} messages\n🧠 ${s.memories} memories\n✅ ${s.tasksDone} done\n📋 ${s.tasksPending} pending`);
 });
 
 bot.command('memory', async (ctx) => {
   const userId = String(ctx.from.id);
-  const mems = memory.recallAll(userId, getUserAgent(userId));
+  const mems = await memory.recallAll(userId, await getUserAgent(userId));
   if (mems.length === 0) { await ctx.reply('🧠 No memories yet. Just chat and I\'ll start remembering!'); return; }
   const lines = mems.map(m => `• **${m.key}**: ${m.value}`);
   await safeReply(ctx, `🧠 **What I remember**\n\n${lines.join('\n')}`);
@@ -308,12 +309,13 @@ bot.command('memory', async (ctx) => {
 bot.command('forget', async (ctx) => {
   const key = ctx.match?.trim();
   if (!key) { await ctx.reply('Usage: `/forget key_name`', { parse_mode: 'Markdown' }); return; }
-  memory.forget(String(ctx.from.id), getUserAgent(String(ctx.from.id)), key);
+  const userId = String(ctx.from.id);
+  await memory.forget(userId, await getUserAgent(userId), key);
   await ctx.reply(`🗑️ Forgotten: ${key}`);
 });
 
 bot.command('reset', async (ctx) => {
-  memory.remember(String(ctx.from.id), '_system', '_pending_reset', 'true');
+  await memory.remember(String(ctx.from.id), '_system', '_pending_reset', 'true');
   await ctx.reply('⚠️ This clears conversation history (memories & tasks kept). Send "yes" to confirm.');
 });
 
@@ -339,18 +341,18 @@ bot.on('message:text', async (ctx) => {
   }
 
   // Reset confirmation
-  const pendingReset = memory.recall(userId, '_system', '_pending_reset');
+  const pendingReset = await memory.recall(userId, '_system', '_pending_reset');
   if (pendingReset === 'true') {
-    memory.forget(userId, '_system', '_pending_reset');
-    if (text.toLowerCase() === 'yes') { memory.clearConversations(userId); await ctx.reply('🗑️ History cleared.'); return; }
+    await memory.forget(userId, '_system', '_pending_reset');
+    if (text.toLowerCase() === 'yes') { await memory.clearConversations(userId); await ctx.reply('🗑️ History cleared.'); return; }
     else { await ctx.reply('Reset cancelled.'); return; }
   }
 
   // Check usage limits (with top-up fallback)
-  const planId = getUserPlan(userId);
-  const limit = usage.checkLimit(userId, planId);
+  const planId = await getUserPlan(userId);
+  const limit = await usage.checkLimit(userId, planId);
   if (limit.exceeded) {
-    const hasTopup = billing.enabled && billing.deductTopup(userId, 500);
+    const hasTopup = billing.enabled && await billing.deductTopup(userId, 500);
     if (!hasTopup) {
       await safeReply(ctx,
         `⚠️ **Word limit reached** (${formatWords(limit.used)} / ${formatWords(limit.limit)})\n\n` +
@@ -365,15 +367,17 @@ bot.on('message:text', async (ctx) => {
   }
 
   // Get agent and model
-  const agentId = getUserAgent(userId);
-  const modelKey = getUserModel(userId);
+  const agentId = await getUserAgent(userId);
+  const modelKey = await getUserModel(userId);
   const agent = getAgent(agentId);
 
   await ctx.replyWithChatAction('typing');
 
   try {
-    const history = memory.getConversationHistory(userId, agentId, 20);
-    const userMemories = memory.recallAll(userId, agentId);
+    const [history, userMemories] = await Promise.all([
+      memory.getConversationHistory(userId, agentId, 20),
+      memory.recallAll(userId, agentId),
+    ]);
     const systemPrompt = buildSystemPrompt(agentId, userMemories);
     const messages = [...history, { role: 'user', content: text }];
     const toolHandler = createToolHandler(memory, userId, agentId, media);
@@ -391,9 +395,9 @@ bot.on('message:text', async (ctx) => {
     );
 
     // Track usage
-    usage.record(userId, response.model, response.words, response.billableWords, response.multiplier);
-    memory.saveMessage(userId, agentId, 'user', text);
-    memory.saveMessage(userId, agentId, 'assistant', response.text, response.tokens);
+    await usage.record(userId, response.model, response.words, response.billableWords, response.multiplier);
+    await memory.saveMessage(userId, agentId, 'user', text);
+    await memory.saveMessage(userId, agentId, 'assistant', response.text, response.tokens);
 
     // Build response with model badge
     const badge = `${response.modelIcon} _${response.modelName}_ · ${formatWords(response.billableWords)} words`;
@@ -402,7 +406,7 @@ bot.on('message:text', async (ctx) => {
     await safeReply(ctx, fullResponse);
 
     // Warn at 80% usage
-    const updated = usage.checkLimit(userId, planId);
+    const updated = await usage.checkLimit(userId, planId);
     if (updated.percent >= 80 && updated.percent < 100) {
       await ctx.reply(`⚡ ${updated.percent}% of monthly word limit used. /usage for details.`);
     }
@@ -432,14 +436,14 @@ const httpServer = createServer(async (req, res) => {
   if (req.method === 'POST' && req.url === '/waitlist') {
     const chunks = [];
     req.on('data', c => chunks.push(c));
-    req.on('end', () => {
+    req.on('end', async () => {
       try {
         const { name, email } = JSON.parse(Buffer.concat(chunks).toString());
         if (!name || !email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
           res.writeHead(400, { 'Content-Type': 'application/json', ...cors });
           res.end(JSON.stringify({ error: 'Valid name and email required' })); return;
         }
-        const result = memory.addToWaitlist(name, email);
+        const result = await memory.addToWaitlist(name, email);
         if (result.duplicate) {
           res.writeHead(200, { 'Content-Type': 'application/json', ...cors });
           res.end(JSON.stringify({ ok: true, duplicate: true })); return;
@@ -448,6 +452,7 @@ const httpServer = createServer(async (req, res) => {
         res.writeHead(200, { 'Content-Type': 'application/json', ...cors });
         res.end(JSON.stringify({ ok: true }));
       } catch (err) {
+        console.error('Waitlist error:', err.message);
         res.writeHead(500, { 'Content-Type': 'application/json', ...cors });
         res.end(JSON.stringify({ error: 'Server error' }));
       }
@@ -532,7 +537,7 @@ console.log('');
 console.log(`   🤖 Chat models:  ${models.length} via OpenRouter`);
 console.log(`   🎨 Image models: ${media ? listImageModels().length : 0} via fal.ai`);
 console.log(`   🎬 Video models: ${media ? listVideoModels().length : 0} via fal.ai`);
-console.log(`   📂 Database:     ${process.env.DB_PATH || './data/opengriffin.db'}`);
+console.log(`   📂 Database:     Supabase (Postgres)`);
 console.log(`   🕐 Timezone:     ${process.env.SYSTEM_TIMEZONE || 'America/Chicago'}`);
 console.log('');
 
@@ -548,6 +553,11 @@ bot.start({
 });
 
 // ── Graceful shutdown ─────────────────────
-const shutdown = () => { scheduler.stop(); memory.close(); bot.stop(); process.exit(0); };
+const shutdown = async () => {
+  scheduler.stop();
+  bot.stop();
+  await memory.close().catch(() => {});
+  process.exit(0);
+};
 process.on('SIGINT', shutdown);
 process.on('SIGTERM', shutdown);

@@ -84,7 +84,7 @@ TELEGRAM_BOT_TOKEN=${botToken}
 OPENROUTER_API_KEY=${openrouterKey}
 FAL_API_KEY=${falKey}
 
-DB_PATH=${instanceDir}/data/opengriffin.db
+DATABASE_URL=${process.env.DATABASE_URL || ''}
 DEFAULT_AGENT=chief-of-staff
 SYSTEM_TIMEZONE=America/Chicago
 ENABLE_SCHEDULER=true

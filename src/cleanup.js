@@ -7,17 +7,16 @@
 import { Memory } from './memory.js';
 import { Billing } from './billing.js';
 
-export async function runCleanup(dbPath) {
-  const path = dbPath || process.env.DB_PATH || './data/opengriffin.db';
+export async function runCleanup() {
   const memory = new Memory();
-  await memory.init(path);
+  await memory.init(process.env.DATABASE_URL);
   const billing = new Billing(memory);
 
-  const expired = billing.getExpiredAccounts();
+  const expired = await billing.getExpiredAccounts();
 
   if (expired.length === 0) {
     console.log('🧹 No expired accounts to clean up.');
-    memory.close();
+    await memory.close();
     return 0;
   }
 
@@ -25,11 +24,11 @@ export async function runCleanup(dbPath) {
 
   for (const { user_id } of expired) {
     console.log(`   Deleting data for user ${user_id}...`);
-    billing.deleteUserData(user_id);
+    await billing.deleteUserData(user_id);
     console.log(`   ✅ Deleted.`);
   }
 
-  memory.close();
+  await memory.close();
   console.log(`🧹 Cleanup complete. ${expired.length} account(s) purged.`);
   return expired.length;
 }

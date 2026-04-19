@@ -1,7 +1,6 @@
 // ══════════════════════════════════════════
 // OpenGriffin — Built-in Tools
 // Tools Claude can call via function calling.
-// These are always available regardless of agent.
 // ══════════════════════════════════════════
 
 export const BUILTIN_TOOLS = [
@@ -49,7 +48,7 @@ export const BUILTIN_TOOLS = [
   },
   {
     name: 'create_task',
-    description: 'Create a task or reminder for the user. Can include a cron schedule for recurring tasks.',
+    description: 'Create a task or reminder for the user.',
     input_schema: {
       type: 'object',
       properties: {
@@ -57,7 +56,7 @@ export const BUILTIN_TOOLS = [
         description: { type: 'string', description: 'Detailed description' },
         priority: { type: 'integer', minimum: 1, maximum: 5, description: '1=critical, 5=low' },
         due_at: { type: 'string', description: 'ISO datetime for when this is due (optional)' },
-        cron: { type: 'string', description: 'Cron expression for recurring tasks (e.g., "0 9 * * 1" for every Monday 9am)' },
+        cron: { type: 'string', description: 'Cron expression for recurring tasks' },
       },
       required: ['title'],
     },
@@ -114,7 +113,7 @@ export const BUILTIN_TOOLS = [
   },
   {
     name: 'generate_image',
-    description: 'Generate an AI image from a text prompt. Use when the user asks to create, draw, generate, or make an image, picture, photo, illustration, or artwork.',
+    description: 'Generate an AI image from a text prompt.',
     input_schema: {
       type: 'object',
       properties: {
@@ -130,7 +129,7 @@ export const BUILTIN_TOOLS = [
   },
   {
     name: 'generate_video',
-    description: 'Generate an AI video from a text prompt. Use when the user asks to create a video, animation, or clip.',
+    description: 'Generate an AI video from a text prompt.',
     input_schema: {
       type: 'object',
       properties: {
@@ -147,39 +146,36 @@ export const BUILTIN_TOOLS = [
   },
 ];
 
-/**
- * Create a tool handler that executes built-in tools against the memory store.
- */
 export function createToolHandler(memory, userId, agentId, mediaGenerator = null) {
   return async (toolName, input) => {
     switch (toolName) {
       case 'remember':
-        memory.remember(userId, agentId, input.key, input.value, input.category || 'general');
-        memory.log(userId, agentId, 'remember', `${input.key}: ${input.value}`);
+        await memory.remember(userId, agentId, input.key, input.value, input.category || 'general');
+        await memory.log(userId, agentId, 'remember', `${input.key}: ${input.value}`);
         return { success: true, message: `Remembered: ${input.key} = ${input.value}` };
 
       case 'recall': {
-        const value = memory.recall(userId, agentId, input.key);
+        const value = await memory.recall(userId, agentId, input.key);
         return value ? { found: true, key: input.key, value } : { found: false, key: input.key };
       }
 
       case 'recall_all': {
-        const memories = memory.recallAll(userId, agentId, input.category || null);
+        const memories = await memory.recallAll(userId, agentId, input.category || null);
         return { count: memories.length, memories };
       }
 
       case 'create_task': {
-        const taskId = memory.createTask(userId, agentId, input.title, input.description || '', {
+        const taskId = await memory.createTask(userId, agentId, input.title, input.description || '', {
           priority: input.priority,
           dueAt: input.due_at,
           cron: input.cron,
         });
-        memory.log(userId, agentId, 'create_task', input.title);
+        await memory.log(userId, agentId, 'create_task', input.title);
         return { success: true, task_id: taskId, title: input.title };
       }
 
       case 'list_tasks': {
-        const tasks = memory.getPendingTasks(userId);
+        const tasks = await memory.getPendingTasks(userId);
         return {
           count: tasks.length,
           tasks: tasks.map(t => ({
@@ -194,8 +190,8 @@ export function createToolHandler(memory, userId, agentId, mediaGenerator = null
       }
 
       case 'complete_task':
-        memory.completeTask(input.task_id, input.result || '');
-        memory.log(userId, agentId, 'complete_task', input.task_id);
+        await memory.completeTask(input.task_id, input.result || '');
+        await memory.log(userId, agentId, 'complete_task', input.task_id);
         return { success: true, task_id: input.task_id };
 
       case 'get_current_time': {

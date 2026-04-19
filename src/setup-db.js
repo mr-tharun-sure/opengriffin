@@ -1,47 +1,39 @@
 // ══════════════════════════════════════════
-// OpenGriffin — Database Setup
-// Run once before starting the bot:
-//   npm run setup-db
+// OpenGriffin — Supabase Setup Helper
+// Run: npm run setup-db
 // ══════════════════════════════════════════
 
 import 'dotenv/config';
-import { Memory } from './memory.js';
-import { Billing } from './billing.js';
-import { UsageTracker } from './plans.js';
-import { mkdirSync } from 'fs';
-import { dirname } from 'path';
+import { readFileSync } from 'fs';
+import { fileURLToPath } from 'url';
+import { join, dirname } from 'path';
 
-const DB_PATH = process.env.DB_PATH || './data/opengriffin.db';
+const __dirname = dirname(fileURLToPath(import.meta.url));
+const schemaPath = join(__dirname, '..', 'supabase', 'schema.sql');
 
-// Ensure data directory exists
+console.log('');
+console.log('🦁 OpenGriffin — Supabase Setup');
+console.log('');
+console.log('   1. Create a project at https://supabase.com');
+console.log('   2. In the SQL Editor, run the contents of supabase/schema.sql');
+console.log('   3. Copy the Connection string (URI) from:');
+console.log('      Project Settings → Database → Connection string');
+console.log('   4. Add DATABASE_URL to your .env file:');
+console.log('      DATABASE_URL=postgresql://postgres:PASSWORD@db.PROJECT.supabase.co:5432/postgres');
+console.log('');
+console.log(`   Schema file: ${schemaPath}`);
+console.log('');
+
 try {
-  mkdirSync(dirname(DB_PATH), { recursive: true });
-} catch {}
+  const schema = readFileSync(schemaPath, 'utf8');
+  const lines = schema.split('\n').slice(0, 12);
+  console.log('   Schema preview:');
+  lines.forEach(l => console.log('   │ ' + l));
+  console.log('   │ ...');
+} catch (err) {
+  console.log('   ⚠️  Schema file not found. Check the repo layout.');
+}
 
 console.log('');
-console.log('🦁 OpenGriffin — Database Setup');
-console.log('');
-console.log(`   📂 Database path: ${DB_PATH}`);
-
-const memory = new Memory();
-await memory.init(DB_PATH);
-console.log('   ✅ Core tables initialized (conversations, agent_memory, tasks, audit_log, usage)');
-
-// Initialize billing table
-const billing = new Billing(memory);
-console.log('   ✅ Billing table initialized');
-
-// Initialize usage table
-const usage = new UsageTracker(memory);
-console.log('   ✅ Usage table initialized');
-
-// Save and close
-memory.close();
-
-console.log('');
-console.log('   🟢 Database ready.');
-console.log('');
-console.log('   Next steps:');
-console.log('   1. Copy .env.example to .env and fill in your API keys');
-console.log('   2. Run: npm start');
+console.log('   Once DATABASE_URL is set, run: npm start');
 console.log('');
