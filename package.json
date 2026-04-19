@@ -8,6 +8,7 @@
     "start": "node src/index.js",
     "dev": "node --watch src/index.js",
     "setup-db": "node src/setup-db.js",
+    "waitlist": "node src/list-waitlist.js",
     "test": "node src/test-flow.js"
   },
   "dependencies": {
