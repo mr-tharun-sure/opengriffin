@@ -6,6 +6,8 @@
 
 import 'dotenv/config';
 import { createServer } from 'http';
+import { readFileSync, existsSync } from 'fs';
+import { extname, join } from 'path';
 import { Bot } from 'grammy';
 import { Memory } from './memory.js';
 import { LLMRouter, listModels, getModel, AUTO_MODEL } from './llm-router.js';
@@ -415,9 +417,6 @@ bot.on('message:text', async (ctx) => {
 });
 
 // ── HTTP server (waitlist + Stripe webhook) ──
-import { readFileSync, existsSync } from 'fs';
-import { extname, join } from 'path';
-
 const STATIC_ROOT = new URL('..', import.meta.url).pathname;
 const MIME = { '.html': 'text/html', '.css': 'text/css', '.js': 'application/javascript', '.ico': 'image/x-icon' };
 
