@@ -101,7 +101,7 @@ async function submitWL(e){
   var name=document.getElementById('wlName').value;
   var email=document.getElementById('wlEmail').value;
   try{
-    var r=await fetch('/waitlist',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:name,email:email})});
+    var r=await fetch('https://formspree.io/f/mojywkqo',{method:'POST',headers:{'Content-Type':'application/json','Accept':'application/json'},body:JSON.stringify({name:name,email:email})});
     if(r.ok){document.getElementById('wlForm').style.display='none';document.getElementById('wlSuccess').style.display='block';}
     else{btn.textContent='Join the waitlist →';btn.disabled=false;alert('Something went wrong. Try again.');}
   }catch(err){btn.textContent='Join the waitlist →';btn.disabled=false;alert('Something went wrong. Try again.');}
