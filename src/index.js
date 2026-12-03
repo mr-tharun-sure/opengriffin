@@ -7,7 +7,7 @@
 import 'dotenv/config';
 import { createServer } from 'http';
 import { readFileSync, existsSync } from 'fs';
-import { extname, join } from 'path';
+import { extname, resolve, sep } from 'path';
 import { Memory } from './memory.js';
 import { Billing, TOPUP_CREDITS } from './billing.js';
 
@@ -19,6 +19,24 @@ const billing = new Billing(memory);
 
 // ── HTTP server ───────────────────────────
 const STATIC_ROOT = new URL('..', import.meta.url).pathname;
+// Only the public site is served: top-level .html pages and /fonts/*.
+// Source (src/), data/, supabase/, node_modules/ and dotfiles are never
+// served, and the resolved path must stay inside STATIC_ROOT ("..", %2e%2e).
+const ROOT = resolve(STATIC_ROOT);
+function publicFile(rawUrl) {
+  let urlPath;
+  try { urlPath = decodeURIComponent(rawUrl.split('?')[0]); } catch { return null; }
+  if (urlPath === '/') urlPath = '/index.html';
+  if (urlPath.includes('\0') || urlPath.includes('\\')) return null;
+  const filePath = resolve(ROOT, '.' + urlPath);
+  if (!filePath.startsWith(ROOT + sep)) return null;
+  const rel = filePath.slice(ROOT.length + 1).split(sep);
+  if (rel.some(part => part.startsWith('.'))) return null;
+  const topLevelPage = rel.length === 1 && rel[0].endsWith('.html');
+  const font = rel.length === 2 && rel[0] === 'fonts';
+  return topLevelPage || font ? filePath : null;
+}
+
 const MIME = {
   '.html': 'text/html',
   '.css': 'text/css',
@@ -85,11 +103,9 @@ const httpServer = createServer(async (req, res) => {
 
   // Static file serving
   if (req.method === 'GET') {
-    let urlPath = req.url.split('?')[0];
-    if (urlPath === '/') urlPath = '/index.html';
-    const filePath = join(STATIC_ROOT, urlPath);
-    const ext = extname(filePath);
-    if (existsSync(filePath) && MIME[ext]) {
+    const filePath = publicFile(req.url);
+    const ext = filePath ? extname(filePath) : '';
+    if (filePath && existsSync(filePath) && MIME[ext]) {
       res.writeHead(200, { 'Content-Type': MIME[ext] });
       res.end(readFileSync(filePath));
       return;

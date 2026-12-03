@@ -1,0 +1,5 @@
+/* Self-hosted fonts (latin subset, SIL Open Font License). Served from this site so visitors never contact Google. */
+@font-face{font-family:'Instrument Serif';font-style:normal;font-weight:400;font-display:swap;src:url(/fonts/instrument-serif-regular-latin.woff2) format('woff2')}
+@font-face{font-family:'Instrument Serif';font-style:italic;font-weight:400;font-display:swap;src:url(/fonts/instrument-serif-italic-latin.woff2) format('woff2')}
+@font-face{font-family:'Outfit';font-style:normal;font-weight:300 800;font-display:swap;src:url(/fonts/outfit-variable-latin.woff2) format('woff2')}
+@font-face{font-family:'JetBrains Mono';font-style:normal;font-weight:400 500;font-display:swap;src:url(/fonts/jetbrains-mono-variable-latin.woff2) format('woff2')}
